@@ -12,6 +12,8 @@ from bs4 import BeautifulSoup
 URL = ("https://tickets.twistedfrequency.nz/en/Twisted-Frequency-2027-1017"
        "?redirectDomain=tickets.twistedfrequency.nz&origin=whitelabel")
 WANT = "(main site)"
+# Tiers to alert on when they SELL OUT (exact names as on the page).
+WATCH_SELLOUT = ["Second to Last (Quiet Camping)"]
 # Anything that looks like a ticket name; used to find each ticket's "card".
 NAME_RE = re.compile(r"\((?:Main Site|Quiet Camping)\)|Vehicle Pass|Koha:", re.I)
 STATE_FILE = Path("state.json")
@@ -77,10 +79,14 @@ def main():
         if not main_site:
             raise RuntimeError("no Main Site tickets found on the page (layout may have changed)")
         available = sorted(n for n, s in main_site.items() if not s)
-        state = {"available": available, "error_count": 0, "last_error": None}
+        sold_out_watch = sorted(n for n in WATCH_SELLOUT if status.get(n) is True)
+        state = {"available": available, "sold_out_watch": sold_out_watch,
+                 "error_count": 0, "last_error": None}
     except Exception as e:  # noqa: BLE001
         print("ERROR:", e)
-        state = {"available": prev_available, "error_count": prev_errors + 1,
+        state = {"available": prev_available,
+                 "sold_out_watch": prev.get("sold_out_watch", []),
+                 "error_count": prev_errors + 1,
                  "last_error": str(e)[:300]}
 
     if state["error_count"] == ERRORS_BEFORE_ALERT:
@@ -93,6 +99,10 @@ def main():
         new = [n for n in state["available"] if n not in prev_available]
         if new:
             send("🎟️ MAIN SITE TICKETS AVAILABLE:\n" + "\n".join(new) + f"\n\nGo now: {URL}")
+        newly_sold = [n for n in state["sold_out_watch"]
+                      if n not in prev.get("sold_out_watch", [])]
+        if newly_sold:
+            send("🔴 Just sold out:\n" + "\n".join(newly_sold) + f"\n\n{URL}")
 
     STATE_FILE.write_text(json.dumps(state, indent=2) + "\n")
 
